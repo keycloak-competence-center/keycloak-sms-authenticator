@@ -101,7 +101,7 @@
         },
         {
           "authenticator": "sms-authenticator",
-          "authenticatorConfig": "sms-authenticator",
+          "authenticatorConfig": "sms-authenticator-registration",
           "authenticatorFlow": false,
           "requirement": "REQUIRED",
           "priority": 20,
@@ -197,6 +197,16 @@
   "authenticatorConfig": [
     {
       "alias": "sms-authenticator",
+      "config": {
+        "sms-service-provider-id": "sms-to-console",
+        "sms-code-ttl": "60",
+        "sms-code-length": "4",
+        "sms-code-characters": "$(env:SMS_CODE_CHARACTERS:-)",
+        "sms-show-phone-number": true
+      }
+    },
+    {
+      "alias": "sms-authenticator-registration",
       "config": {
         "sms-service-provider-id": "sms-to-console",
         "sms-code-ttl": "60",

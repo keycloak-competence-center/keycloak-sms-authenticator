@@ -19,10 +19,12 @@ import org.keycloak.models.AuthenticationExecutionModel;
 import org.keycloak.models.KeycloakSession;
 import org.keycloak.models.RealmModel;
 import org.keycloak.models.UserModel;
+import org.keycloak.models.credential.OTPCredentialModel;
 import org.keycloak.models.utils.FormMessage;
 
 import static com.inventage.keycloak.sms.Constants.INPUT_ID_CODE;
 import static com.inventage.keycloak.sms.Constants.SMS_CHALLENGE_TEMPLATE_NAME;
+import static com.inventage.keycloak.sms.authentication.SmsCodeValidationResult.EMPTY;
 import static com.inventage.keycloak.sms.authentication.SmsCodeValidationResult.EXPIRED;
 import static com.inventage.keycloak.sms.authentication.SmsCodeValidationResult.VALID;
 
@@ -31,7 +33,10 @@ import static com.inventage.keycloak.sms.authentication.SmsCodeValidationResult.
  * <p>
  * Brute force protection follows the same pattern as Keycloak's built-in OTP authenticator:
  * lockout is checked in {@link #action}, and invalid credentials are reported via
- * {@link AuthenticationFlowContext#failureChallenge} so the framework counts failures automatically.
+ * {@link AuthenticationFlowContext#failureChallenge}. Since Keycloak 26.6 the framework no longer counts these failures
+ * for the {@code sms} category, so failures are registered explicitly with the OTP category via
+ * {@link SmsChallengeHelper#registerFailedAttempt}. Success is reported with the OTP credential type, so Keycloak resets
+ * the failures once the whole login completes, not in the middle of the flow.
  */
 public class SmsAuthenticator implements Authenticator {
 
@@ -143,7 +148,7 @@ public class SmsAuthenticator implements Authenticator {
     private void validate(String enteredCode, AuthenticationFlowContext context) {
         final SmsCodeValidationResult result = SmsChallengeHelper.validateCode(enteredCode, context.getAuthenticationSession());
         if (result == VALID) {
-            context.success();
+            context.success(OTPCredentialModel.TYPE);
             return;
         }
 
@@ -151,19 +156,20 @@ public class SmsAuthenticator implements Authenticator {
                 .orElseThrow(() -> new IllegalStateException("no mobile number configured for user"));
         final SmsCodeConfiguration smsCodeConfiguration = new SmsCodeConfiguration(context.getAuthenticatorConfig().getConfig());
 
-        if (result == EXPIRED) {
-            // Code was correct but expired — show the form so the user can resend, don't count as brute force failure.
+        if (result == EMPTY || result == EXPIRED) {
+            // No code entered, or correct but expired — show the form again, don't count as brute force failure.
             context.forceChallenge(context.form()
                     .setAttribute(REALM_ATTRIBUTE, context.getRealm())
                     .setAttribute(SHOW_PHONE_NUMBER_ATTRIBUTE, smsCodeConfiguration.getShowPhoneNumber(context.getAuthenticatorConfig()))
                     .setAttribute(MOBILE_NUMBER_ATTRIBUTE, mobileNumber)
-                    .addError(new FormMessage(INPUT_ID_CODE, EXPIRED.messageKey()))
+                    .addError(new FormMessage(INPUT_ID_CODE, result.messageKey()))
                     .createForm(SMS_CHALLENGE_TEMPLATE_NAME));
             return;
         }
 
         final AuthenticationExecutionModel execution = context.getExecution();
         if (execution.isRequired()) {
+            SmsChallengeHelper.registerFailedAttempt(context.getSession(), context.getUser());
             context.failureChallenge(AuthenticationFlowError.INVALID_CREDENTIALS,
                     context.form()
                             .setAttribute(REALM_ATTRIBUTE, context.getRealm())

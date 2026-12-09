@@ -10,13 +10,16 @@ import org.jboss.logging.Logger;
 import org.keycloak.authentication.RequiredActionContext;
 import org.keycloak.authentication.authenticators.util.AuthenticatorUtils;
 import org.keycloak.events.Errors;
+import org.keycloak.models.KeycloakContext;
 import org.keycloak.models.KeycloakSession;
 import org.keycloak.models.UserModel;
+import org.keycloak.models.credential.OTPCredentialModel;
 import org.keycloak.services.managers.BruteForceProtector;
 import org.keycloak.sessions.AuthenticationSessionModel;
 
 import java.io.IOException;
 import java.util.Optional;
+import java.util.Set;
 
 import static com.inventage.keycloak.sms.authentication.SmsCodeValidationResult.EMPTY;
 import static com.inventage.keycloak.sms.authentication.SmsCodeValidationResult.EXPIRED;
@@ -34,6 +37,9 @@ public final class SmsChallengeHelper {
     public static final String SMS_AUTH_CODE_TEMPORARILY_DISABLED = "smsAuthCodeTemporarilyDisabled";
     /** Message key shown when the user is permanently locked out by brute force protection. */
     public static final String SMS_AUTH_CODE_PERMANENTLY_DISABLED = "smsAuthCodePermanentlyDisabled";
+
+    /** SMS codes are a second factor, so they are counted like OTP by Keycloak's brute force protection. */
+    private static final Set<String> BRUTE_FORCE_CATEGORIES = Set.of(OTPCredentialModel.TYPE);
 
     private SmsChallengeHelper() {
     }
@@ -87,25 +93,36 @@ public final class SmsChallengeHelper {
     }
 
     /**
-     * Registers a failed login attempt with the brute force protector.
-     * Only needed for required actions since the authenticator framework handles this automatically.
+     * Registers a failed SMS code attempt with the brute force protector, using the OTP authentication category.
+     * <p>
+     * Since Keycloak 26.6 the {@code DefaultBruteForceProtector} only counts failures of the password, OTP and recovery code
+     * categories. The authenticator framework reports failures of the SMS authenticator with the category {@code sms}, so
+     * they are dropped and must be registered here. The SMS code is a second factor like OTP, hence the failure counts
+     * towards both the realm's "Max login failures" and "Max secondary auth failures".
+     * <p>
+     * A successful attempt is not registered directly, but by adding the OTP credential type to the authentication
+     * session. Keycloak then resets the failures once the whole login completes, as it does for its own OTP form.
      * <p>
      * <b>Important:</b> When calling both {@link #getDisabledByBruteForceEventError} and this method in the same request,
      * {@code getDisabledByBruteForceEventError} must be called <b>before</b> this method. Reversing the order causes a race
      * condition with Keycloak's {@code DefaultBlockingBruteForceProtector} internal state.
      */
-    public static void registerFailedAttempt(RequiredActionContext context) {
-        if (!context.getRealm().isBruteForceProtected()) {
-            return;
+    public static void registerFailedAttempt(KeycloakSession session, UserModel user) {
+        final KeycloakContext context = session.getContext();
+        bruteForceProtector(session).ifPresent(protector ->
+                protector.failedLogin(context.getRealm(), user, context.getConnection(), context.getUri(), BRUTE_FORCE_CATEGORIES));
+    }
+
+    private static Optional<BruteForceProtector> bruteForceProtector(KeycloakSession session) {
+        if (!session.getContext().getRealm().isBruteForceProtected()) {
+            return Optional.empty();
         }
-        final BruteForceProtector protector = context.getSession().getProvider(BruteForceProtector.class);
-        if (protector != null) {
-            protector.failedLogin(context.getRealm(), context.getUser(), context.getConnection(), context.getUriInfo());
-        }
+        return Optional.ofNullable(session.getProvider(BruteForceProtector.class));
     }
 
     /**
      * Validates the entered SMS code against the challenge stored in the session, including expiry.
+     * A valid code is removed from the session, so it can't be used a second time.
      */
     public static SmsCodeValidationResult validateCode(String code, AuthenticationSessionModel authSession) {
         if (code == null || code.isBlank()) {
@@ -118,6 +135,7 @@ public final class SmsChallengeHelper {
         if (smsChallenge.isExpired()) {
             return EXPIRED;
         }
+        smsChallenge.invalidate();
         return VALID;
     }
 
