@@ -31,3 +31,6 @@ helm/src/generated/**/*.tgz
 
 # asdf
 .tool-versions
+
+# keycloak-config-cli downloaded
+config/src/main/resources/keycloak/bin/client/keycloak-config-cli-*.jar
