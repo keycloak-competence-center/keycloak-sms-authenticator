@@ -34,7 +34,8 @@ public class SmsVerifyAction implements RequiredActionProvider {
 
     public static final String PROVIDER_ID = "sms-verify";
 
-    private static final String SMS_SENT_NOTE = "smsSent";
+    // Must differ from the note of SmsAuthenticator, otherwise no new SMS is sent after an SMS login in the same session.
+    private static final String SMS_SENT_NOTE = "smsVerifySent";
     private static final String SMS_NOTE_VALUE = "true";
 
     private final SmsTextService smsTextService;
