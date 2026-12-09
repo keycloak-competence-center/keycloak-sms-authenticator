@@ -14,14 +14,10 @@ public class SmsChallenge {
         this.authenticationSession = authenticationSessionModel;
     }
 
-    public boolean isValid(String enteredCode) throws IllegalStateException {
+    public boolean isValid(String enteredCode) {
         String code = authenticationSession.getAuthNote(CODE);
 
-        if (code == null) {
-            throw new IllegalStateException("isValid: code not found in authSession.");
-        }
-
-        return code.equalsIgnoreCase(enteredCode);
+        return code != null && code.equalsIgnoreCase(enteredCode);
     }
 
     public boolean isExpired() throws IllegalStateException {
@@ -41,6 +37,14 @@ public class SmsChallenge {
         authenticationSession.setAuthNote(TTL, Long.toString(System.currentTimeMillis() + (config.getSmsCodeTtl() * 1000L)));
 
         return code;
+    }
+
+    /**
+     * Removes the code from the session, so it can't be used again.
+     */
+    public void invalidate() {
+        authenticationSession.removeAuthNote(CODE);
+        authenticationSession.removeAuthNote(TTL);
     }
 
     private char[] getAllowedCharactersInCode(String allowedCharactersString) {

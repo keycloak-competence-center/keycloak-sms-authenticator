@@ -7,14 +7,17 @@ import com.inventage.keycloak.sms.gateway.SmsRateLimitedException;
 import com.inventage.keycloak.sms.theme.SmsTextService;
 import jakarta.ws.rs.core.Response;
 import org.jboss.logging.Logger;
+import org.keycloak.authentication.AuthenticatorUtil;
 import org.keycloak.authentication.RequiredActionContext;
 import org.keycloak.authentication.RequiredActionProvider;
 import org.keycloak.events.Errors;
 import org.keycloak.forms.login.LoginFormsProvider;
+import org.keycloak.models.credential.OTPCredentialModel;
 import org.keycloak.models.utils.FormMessage;
 
 import static com.inventage.keycloak.sms.Constants.INPUT_ID_CODE;
 import static com.inventage.keycloak.sms.Constants.SMS_CHALLENGE_TEMPLATE_NAME;
+import static com.inventage.keycloak.sms.authentication.SmsCodeValidationResult.EMPTY;
 import static com.inventage.keycloak.sms.authentication.SmsCodeValidationResult.EXPIRED;
 import static com.inventage.keycloak.sms.authentication.SmsCodeValidationResult.VALID;
 
@@ -116,13 +119,15 @@ public class SmsVerifyAction implements RequiredActionProvider {
             final String code = context.getHttpRequest().getDecodedFormParameters().getFirst(INPUT_ID_CODE);
             final SmsCodeValidationResult result = SmsChallengeHelper.validateCode(code, context.getAuthenticationSession());
             if (result != VALID) {
-                if (result != EXPIRED) {
+                if (result != EMPTY && result != EXPIRED) {
                     context.getEvent().user(context.getUser()).error(Errors.INVALID_USER_CREDENTIALS);
-                    SmsChallengeHelper.registerFailedAttempt(context);
+                    SmsChallengeHelper.registerFailedAttempt(context.getSession(), context.getUser());
                 }
                 buildChallengeForm(context, result.messageKey(), null, false);
             }
             else {
+                // Like a login with OTP: Keycloak resets the brute force failures once the login completes.
+                AuthenticatorUtil.addAuthCredential(context.getAuthenticationSession(), OTPCredentialModel.TYPE);
                 context.success();
             }
         }

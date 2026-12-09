@@ -72,7 +72,13 @@ Gateway implementations may throw `SmsRateLimitedException` when the SMS gateway
 
 ### Brute Force Protection
 
-Invalid SMS code attempts during the login flow (authenticator) trigger Keycloak's brute force protection when configured on the realm. The required action flow (phone number setup) does not trigger brute force, as it is a setup step for already-authenticated users.
+Invalid SMS code attempts during the login flow (authenticator) and in the `sms-verify` required action trigger Keycloak's brute force protection when configured on the realm. The required action flow (phone number setup) does not trigger brute force, as it is a setup step for already-authenticated users.
+
+The SMS code is a second factor, so the extension reports SMS code attempts to Keycloak's brute force protection with the OTP category. A wrong code counts towards the realm's "Max login failures" (temporary lockout) and "Max secondary auth failures" (permanent lockout, if set). A correct code resets both counters once the whole login completes, like a successful OTP login. Users with both OTP and SMS credentials share the secondary counter. Submitting an empty code or an expired one is not counted.
+
+Because a correct SMS code is reported with the OTP credential type, a "Condition - credential" step in the flow treats an SMS login as an OTP login.
+
+Since Keycloak 26.6 the brute force protector ignores failures from authenticators of other categories. The extension therefore registers SMS attempts itself instead of relying on the authentication framework.
 
 ### Example: Authentication Flow
 
